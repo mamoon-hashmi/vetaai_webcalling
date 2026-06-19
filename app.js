@@ -464,8 +464,8 @@
       const ch = e.channel;
       ch.onmessage = m => {
         try {
-          const data = typeof m.data === "string" ? m.data : JSON.parse(m.data);
-          const text = data.text || data.caption || data.message || "";
+          const evt = JSON.parse(m.data);
+          const text = evt.delta || evt.text || evt.caption || evt.message || "";
           if (text) {
             receivedDataChannelCaption = true;
             captionsSource = "datachannel";
@@ -475,7 +475,7 @@
         } catch { if (typeof m.data === "string") setAgentText(m.data); }
       };
     };
-    pc.createDataChannel("client");
+    pc.createDataChannel("oai-events");
   }
 
   // Fallback agent STT
@@ -516,10 +516,32 @@
     rtcInfoEl.textContent = "Connecting...";
 
     try {
-      const resp = await fetch("https://webcall.vetaai.com/v1/voice/session", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"});
+      const resp = await fetch("https://webcall.vetaai.com/v1/voice/session", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: "{}"
+      });
+
+      if (!resp.ok) {
+        const errText = await resp.text();
+        throw new Error(`Session failed (${resp.status}): ${errText}`);
+      }
+
       const data = await resp.json();
-      const token = data.client_secret?.value || data.client_secret || data.token;
-      const url = data.rtc_url || data.url || data.webrtc_url || data.web_rtc_url;
+
+      // GA client_secrets shape: { value: "ek_...", session: {...}, rtc_url: "..." }
+      const token = data.value
+                 || data.client_secret?.value
+                 || data.client_secret
+                 || data.token;
+
+      const url = data.rtc_url
+               || data.url
+               || data.webrtc_url
+               || data.web_rtc_url
+               || "https://api.openai.com/v1/realtime/calls";
+
+      if (!token) throw new Error("No token in session response");
 
       pc = new RTCPeerConnection();
       setupDataChannel(pc);
@@ -543,7 +565,20 @@
       const offer = await pc.createOffer({offerToReceiveAudio:true});
       await pc.setLocalDescription(offer);
 
-      const sdpRes = await fetch(url, {method:"POST", headers:{ "Content-Type":"application/sdp", Authorization:`Bearer ${token}` }, body:offer.sdp});
+      const sdpRes = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/sdp",
+          "Authorization": `Bearer ${token}`
+        },
+        body: offer.sdp
+      });
+
+      if (!sdpRes.ok) {
+        const errText = await sdpRes.text();
+        throw new Error(`SDP exchange failed (${sdpRes.status}): ${errText}`);
+      }
+
       const answer = await sdpRes.text();
       await pc.setRemoteDescription({type:"answer", sdp:answer});
 
@@ -604,5 +639,3 @@
   muteBtn.onclick = mute;
   unmuteBtn.onclick = unmute;
 })();
-
-
