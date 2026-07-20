@@ -1,4 +1,4 @@
-// ====================== VETAAI VOICE AGENT - CONTAINED COMPONENT mamoon hashmi ======================
+// ====================== VETAAI VOICE AGENT - CONTAINED COMPONENT Veta AI founder Mamoon hashmi ======================
 (function() {
   // Target container
   const targetContainer = document.getElementById('vetaai-agent');
@@ -524,7 +524,8 @@
 
       if (!resp.ok) {
         const errText = await resp.text();
-        throw new Error(`Session failed (${resp.status}): ${errText}`);
+        // Asal error sirf console mein — UI mein generic message hi dikhega
+        throw new Error(`SESSION_FAILED::${resp.status}::${errText}`);
       }
 
       const data = await resp.json();
@@ -541,7 +542,7 @@
                || data.web_rtc_url
                || "https://api.openai.com/v1/realtime/calls";
 
-      if (!token) throw new Error("No token in session response");
+      if (!token) throw new Error("NO_TOKEN_IN_SESSION_RESPONSE");
 
       pc = new RTCPeerConnection();
       setupDataChannel(pc);
@@ -550,12 +551,16 @@
       audio.autoplay = true;
       pc.ontrack = e => {
         audio.srcObject = e.streams[0];
-        audioCtx = new (AudioContext || webkitAudioContext)();
-        const source = audioCtx.createMediaStreamSource(e.streams[0]);
-        analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 256;
-        source.connect(analyser);
-        animateEQ();
+        try {
+          audioCtx = new (AudioContext || webkitAudioContext)();
+          const source = audioCtx.createMediaStreamSource(e.streams[0]);
+          analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 256;
+          source.connect(analyser);
+          animateEQ();
+        } catch (err) {
+          console.warn("[VetaAI] AudioContext error:", err);
+        }
         startAgentSTT(e.streams[0]);
       };
 
@@ -576,7 +581,8 @@
 
       if (!sdpRes.ok) {
         const errText = await sdpRes.text();
-        throw new Error(`SDP exchange failed (${sdpRes.status}): ${errText}`);
+        // Asal error sirf console mein — UI mein generic message hi dikhega
+        throw new Error(`SDP_EXCHANGE_FAILED::${sdpRes.status}::${errText}`);
       }
 
       const answer = await sdpRes.text();
@@ -594,8 +600,25 @@
       startUserSTT();
 
     } catch (err) {
+      // Poori tafseel sirf developer console mein log hoti hai (F12 se dikhegi),
+      // UI mein user ko hamesha generic message hi milega.
+      console.error("[VetaAI] Connection error:", err);
+
       voiceRing.classList.remove('vetaai-connecting');
-      rtcInfoEl.textContent = "Error: "+err.message;
+      rtcInfoEl.textContent = "Something went wrong";
+
+      // Partial state cleanup taake user dobara Connect try kar sake
+      try {
+        if (pc) { pc.close(); pc = null; }
+        if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+      } catch {}
+
+      connected = false;
+      connectBtn.disabled = false;
+      disconnectBtn.disabled = true;
+      muteBtn.disabled = true;
+      unmuteBtn.disabled = true;
+      rtcDot.classList.remove("vetaai-active");
     }
   }
 
@@ -603,35 +626,54 @@
   async function disconnect(){
     if (!connected) return;
 
-    voiceRing.classList.remove('vetaai-connected','vetaai-active','vetaai-connecting','vetaai-ending');
-    pc && pc.close();
-    pc = null;
-    localStream && localStream.getTracks().forEach(t=>t.stop());
-    localStream = null;
-    if (rafId) cancelAnimationFrame(rafId);
-    audioCtx && audioCtx.close();
-    stopUserSTT();
-    stopAgentSTT();
-    if (goodbyeFallback) clearTimeout(goodbyeFallback);
+    try {
+      voiceRing.classList.remove('vetaai-connected','vetaai-active','vetaai-connecting','vetaai-ending');
+      pc && pc.close();
+      pc = null;
+      localStream && localStream.getTracks().forEach(t=>t.stop());
+      localStream = null;
+      if (rafId) cancelAnimationFrame(rafId);
+      audioCtx && audioCtx.close();
+      stopUserSTT();
+      stopAgentSTT();
+      if (goodbyeFallback) clearTimeout(goodbyeFallback);
 
-    connected = false;
-    isEndingCall = false;
-    waitingForAgentGoodbye = false;
+      connected = false;
+      isEndingCall = false;
+      waitingForAgentGoodbye = false;
 
-    connectBtn.disabled = false;
-    disconnectBtn.disabled = true;
-    muteBtn.disabled = true;
-    unmuteBtn.disabled = true;
-    rtcInfoEl.textContent = "Disconnected";
-    rtcDot.classList.remove("vetaai-active");
-    setYouText("");
-    setAgentText("");
-    captionsSource = "none";
-    setCaptionsBadge();
+      connectBtn.disabled = false;
+      disconnectBtn.disabled = true;
+      muteBtn.disabled = true;
+      unmuteBtn.disabled = true;
+      rtcInfoEl.textContent = "Disconnected";
+      rtcDot.classList.remove("vetaai-active");
+      setYouText("");
+      setAgentText("");
+      captionsSource = "none";
+      setCaptionsBadge();
+    } catch (err) {
+      console.error("[VetaAI] Disconnect error:", err);
+      rtcInfoEl.textContent = "Something went wrong";
+    }
   }
 
-  function mute(){ localStream.getAudioTracks().forEach(t=>t.enabled=false); muteBtn.disabled=true; unmuteBtn.disabled=false; }
-  function unmute(){ localStream.getAudioTracks().forEach(t=>t.enabled=true); muteBtn.disabled=false; unmuteBtn.disabled=true; }
+  function mute(){
+    try {
+      localStream.getAudioTracks().forEach(t=>t.enabled=false);
+      muteBtn.disabled=true; unmuteBtn.disabled=false;
+    } catch (err) {
+      console.error("[VetaAI] Mute error:", err);
+    }
+  }
+  function unmute(){
+    try {
+      localStream.getAudioTracks().forEach(t=>t.enabled=true);
+      muteBtn.disabled=false; unmuteBtn.disabled=true;
+    } catch (err) {
+      console.error("[VetaAI] Unmute error:", err);
+    }
+  }
 
   // Buttons
   connectBtn.onclick = connect;
